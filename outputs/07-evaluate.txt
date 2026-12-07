@@ -1,0 +1,39 @@
+> dotnet run 07-evaluate.cs
+
+ParseBench-inspired check. Not ParseBench, and not comparable to its scores.
+Answer key: books/expected/tokens-explained-hero.json, curated from books/src/tokens-explained/book.md
+
+PdfPig (local, text layer): tokens-explained-hero.pdf
+  Text
+    F1 (word overlap baseline)  1.00
+    Critical facts              PASS, 6 of 6 found
+    Text score                  1.00 (Same as F1, because every critical fact was found)
+  Table
+    Table                       FAIL: The answer key requires a table, but the extraction has no structured table
+    Relationships               NOT SCORABLE (no table to read relationships from)
+
+Synthetic cases (built in code, no extraction):
+  Case                           Text    F1 Score  Table           Relationships   Expected?
+  Structured table, all correct  PASS  1.00  1.00  PASS            PASS 1.00       yes
+                                 table: Every value is in the right row and column. 16 of 16 expected values in the right row and column, 0 extracted value(s) not in the answer key.
+  Changed values in the text     FAIL  0.99  0.90  PASS            PASS 1.00       yes
+                                 text: Missing critical fact 'no-python': "with no Python dependency"; Missing critical fact 'count-result': "// Tokens: 4". table: Every value is in the right row and column. 16 of 16 expected values in the right row and column, 0 extracted value(s) not in the answer key.
+  Header hierarchy shifted       PASS  1.00  1.00  FAIL            FAIL 0.75       yes
+                                 table: 4 critical value(s) wrong or misplaced. 12 of 16 expected values in the right row and column, 4 extracted value(s) not in the answer key.
+  Leaf headers swapped           PASS  1.00  1.00  FAIL            FAIL 0.50       yes
+                                 table: 1 critical value(s) wrong or misplaced. 8 of 16 expected values in the right row and column, 8 extracted value(s) not in the answer key.
+  Critical cell changed          PASS  0.99  0.99  FAIL            FAIL 0.94       yes
+                                 table: 1 critical value(s) wrong or misplaced. 15 of 16 expected values in the right row and column, 1 extracted value(s) not in the answer key.
+  Minor cell changed             PASS  0.99  0.99  PASS            PASS 0.94       yes
+                                 table: Every critical value is right. 15 of 16 expected values in the right row and column, 1 extracted value(s) not in the answer key.
+  Extra fabricated row           PASS  0.97  0.97  FAIL            FAIL 0.89       yes
+                                 table: 1 row(s) not in the answer key. 16 of 16 expected values in the right row and column, 4 extracted value(s) not in the answer key.
+  Spans flattened, no roles      PASS  1.00  1.00  DEGRADED        DEGRADED 0.44   yes
+                                 table: No cells have roles, so the first row was used as the header. Shown for diagnosis, never a pass. 8 of 16 expected values in the right row and column, 12 extracted value(s) not in the answer key (best guess).
+  Two candidate tables           PASS  0.81  0.81  AMBIGUOUS       NOT SCORABLE    yes
+                                 table: 2 tables have a 'Tokenizer' column, so it's unclear which one to score.
+  No table, cells as plain text  PASS  1.00  1.00  FAIL            NOT SCORABLE    yes
+                                 table: The answer key requires a table, but the extraction has no structured table.
+  Answer key has no table        PASS  0.70  0.70  NOT APPLICABLE  NOT APPLICABLE  yes
+                                 table: The answer key has no table.
+Every synthetic case matched its expected outcome.

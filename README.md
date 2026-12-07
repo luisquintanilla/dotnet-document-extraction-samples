@@ -38,6 +38,7 @@ Run each one from the repo root with `dotnet run <file>`.
 | [`04-tables-and-sources.cs`](04-tables-and-sources.cs) | Walk tables cell by cell and see where each element came from on the page | A provider that returns tables |
 | [`05-pipeline.cs`](05-pipeline.cs) | Dependency injection, logging, and custom middleware, including an OCR fallback for scanned PDFs | Ollama or an Azure provider |
 | [`06-ingest.cs`](06-ingest.cs) | Feed extraction into `Microsoft.Extensions.DataIngestion`: chunk, embed, search | Ollama (embeddings) |
+| [`07-evaluate.cs`](07-evaluate.cs) | Score extraction against an answer key with `Microsoft.Extensions.AI.Evaluation`: text facts and table relationships | Nothing (PdfPig); any provider optionally |
 
 Captured runs for every sample are in [`outputs/`](outputs/), so you can see what each provider
 returns without setting anything up.
@@ -93,6 +94,55 @@ Cloud providers send your document to the service and bill per page. Check the p
 [Document Intelligence](https://azure.microsoft.com/pricing/details/ai-document-intelligence/),
 [Content Understanding](https://azure.microsoft.com/pricing/details/content-understanding/), and
 Mistral OCR in Foundry before you run large batches.
+
+## Evaluate extraction quality
+
+[`07-evaluate.cs`](07-evaluate.cs) scores one page against a hand-made answer key,
+[`books/expected/tokens-explained-hero.json`](books/expected/tokens-explained-hero.json), which is
+curated from the book's source Markdown. The checks are inspired by
+[ParseBench](https://github.com/run-llama/ParseBench)'s rule-based approach. This is a small
+illustration, not ParseBench: it uses none of ParseBench's data, and its numbers aren't comparable
+to ParseBench scores.
+
+```bash
+dotnet run 07-evaluate.cs            # PdfPig, runs locally with no network calls
+dotnet run 07-evaluate.cs -- cu      # any configured provider; unconfigured ones are skipped
+```
+
+The checks are two custom `IEvaluator`s from `Microsoft.Extensions.AI.Evaluation`. Neither needs
+a chat model. The extracted text goes in as the `ChatResponse`, and the answer key and extracted
+tables go in as `EvaluationContext`s.
+
+- **Text.** `F1Evaluator` from `Microsoft.Extensions.AI.Evaluation.NLP` gives a baseline. F1
+  measures shared words. It doesn't measure meaning or edit distance, so "no Python dependency"
+  and "a Python dependency" score almost the same. Critical facts catch that: each must appear as
+  an exact run of words, and when one is missing, the score is capped at 0.9. The cap is
+  illustrative. Page headers, page numbers, and figure captions are removed from both sides, and
+  table cell text is added once, so providers that return structured tables aren't penalized.
+- **Tables.** Each value is checked as a (row key, column header path, value) triple, such as
+  `(Tiktoken | Where you'll see it > Model families | GPT-4o, GPT-4, o1, o3)`. The table has no
+  row headers, so the answer key names the Tokenizer column as the row key. That's a choice for
+  this table, not a general rule. Merged header cells are expanded from each cell's position and
+  span to build the header paths. The relationship score is the F1 of recall (expected values
+  found) and precision (extracted values that are in the answer key), so made-up values lower it.
+  A row whose key isn't in the answer key is a `FAIL`.
+
+Table results are `PASS`, `FAIL`, `AMBIGUOUS` (more than one candidate table, or repeated row
+keys), `DEGRADED` (no header roles, so the score is a best guess and never a pass), or
+`NOT APPLICABLE` (the answer key has no table). When the answer key requires a table and the
+extraction has none, the result is `FAIL` and relationships are `NOT SCORABLE`. A missing table
+never counts as a success.
+
+The published PdfPig provider returns text, not structured tables, so the default run reports a
+table `FAIL`. That's the expected result. A PdfPig table-detection change is open in
+[CommunityToolkit/AI#99](https://github.com/CommunityToolkit/AI/pull/99) but isn't published, and
+this sample doesn't use it. After the provider run, the sample scores eleven synthetic documents
+with known problems, such as swapped headers, a changed value, or a made-up row. It checks each
+outcome and the key scores, and exits with a nonzero code if any of them are unexpected. See [`outputs/07-evaluate.txt`](outputs/07-evaluate.txt).
+
+The sample keeps results in memory and doesn't write reports or extracted content to disk. If you
+add MEAI's reporting storage, note that only an `EvaluationContext`'s `Contents` is stored, not
+the typed tables this sample passes in.
 
 ## The sample books
 
