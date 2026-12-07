@@ -1,0 +1,74 @@
+{
+  "about": "Hand-curated answer key for books/pages/tokens-explained-hero.pdf (and .png), used by 07-evaluate.cs. Derived from the 'Tokenizers in .NET' chapter of books/src/tokens-explained/book.md. Running headers, page numbers, and figures are not part of the answer. Markup (backticks, HTML tags) is removed.",
+  "derivedFrom": "books/src/tokens-explained/book.md",
+  "text": [
+    "Tokenizers in .NET",
+    "The Microsoft.ML.Tokenizers library brings popular model tokenizers to C# with no Python dependency. Every tokenizer derives from the same Tokenizer base class, so encoding, decoding, and counting look the same for all of them.",
+    "{{table}}",
+    "using Microsoft.ML.Tokenizers;",
+    "TiktokenTokenizer tokenizer = TiktokenTokenizer.CreateForModel(\"gpt-4o\");",
+    "int count = tokenizer.CountTokens(\"Hello, world!\"); Console.WriteLine($\"Tokens: {count}\"); // Tokens: 4"
+  ],
+  "textNote": "{{table}} stands for the table's cell text, row by row, each merged cell once. Providers that return a structured table get its cell text added in the same place, so they aren't penalized for moving words into cells.",
+  "excluded": [
+    { "text": "Tokens, Explained", "why": "running header (page furniture)" },
+    { "text": "Sample book for document extraction", "why": "running header (page furniture)" },
+    { "text": "Page 3 of 5", "why": "page number (page furniture)" },
+    { "text": "Figure 2. Every encode call runs text through the same pipeline of stages.", "why": "figure caption (figures are out of scope)" }
+  ],
+  "criticalFacts": [
+    { "id": "heading", "text": "Tokenizers in .NET", "why": "The chapter heading." },
+    { "id": "no-python", "text": "with no Python dependency", "why": "Dropping or flipping 'no' reverses the meaning but barely changes word overlap." },
+    { "id": "base-class", "text": "derives from the same Tokenizer base class", "why": "The design claim the chapter makes." },
+    { "id": "create-for-model", "text": "TiktokenTokenizer.CreateForModel(\"gpt-4o\")", "why": "The API call readers copy." },
+    { "id": "count-result", "text": "// Tokens: 4", "why": "A number. A wrong number is one changed word." },
+    { "id": "tiktoken-models", "text": "GPT-4o, GPT-4, o1, o3", "why": "Table value readers rely on." }
+  ],
+  "table": {
+    "rows": 6,
+    "columns": 5,
+    "headerRows": 2,
+    "hasRowHeaders": false,
+    "keyColumn": "Tokenizer",
+    "keyNote": "The table has no formal row headers. 07-evaluate.cs uses the Tokenizer column as an application-specific key to identify each row. That is a choice for this table, not a general rule.",
+    "columnPaths": [
+      [ "Tokenizer" ],
+      [ "Algorithm" ],
+      [ ".NET type" ],
+      [ "Where you'll see it", "Model families" ],
+      [ "Where you'll see it", "Typical use" ]
+    ],
+    "cells": [
+      { "row": 0, "column": 0, "rowSpan": 2, "text": "Tokenizer", "role": "columnHeader" },
+      { "row": 0, "column": 1, "rowSpan": 2, "text": "Algorithm", "role": "columnHeader" },
+      { "row": 0, "column": 2, "rowSpan": 2, "text": ".NET type", "role": "columnHeader" },
+      { "row": 0, "column": 3, "columnSpan": 2, "text": "Where you'll see it", "role": "columnHeader" },
+      { "row": 1, "column": 3, "text": "Model families", "role": "columnHeader" },
+      { "row": 1, "column": 4, "text": "Typical use", "role": "columnHeader" },
+
+      { "row": 2, "column": 0, "text": "Tiktoken" },
+      { "row": 2, "column": 1, "text": "Optimized BPE" },
+      { "row": 2, "column": 2, "text": "TiktokenTokenizer", "critical": true },
+      { "row": 2, "column": 3, "text": "GPT-4o, GPT-4, o1, o3", "critical": true },
+      { "row": 2, "column": 4, "text": "Cost and context checks for OpenAI calls" },
+
+      { "row": 3, "column": 0, "text": "BPE" },
+      { "row": 3, "column": 1, "text": "Byte pair encoding" },
+      { "row": 3, "column": 2, "text": "BpeTokenizer", "critical": true },
+      { "row": 3, "column": 3, "text": "GPT-2, RoBERTa" },
+      { "row": 3, "column": 4, "text": "Custom vocab and merges files" },
+
+      { "row": 4, "column": 0, "text": "SentencePiece (Llama)" },
+      { "row": 4, "column": 1, "text": "SentencePiece (BPE or Unigram)" },
+      { "row": 4, "column": 2, "text": "LlamaTokenizer", "critical": true },
+      { "row": 4, "column": 3, "text": "Llama 2, T5, mBART" },
+      { "row": 4, "column": 4, "text": "Open-weight and multilingual models" },
+
+      { "row": 5, "column": 0, "text": "WordPiece (BERT)" },
+      { "row": 5, "column": 1, "text": "WordPiece" },
+      { "row": 5, "column": 2, "text": "BertTokenizer", "critical": true },
+      { "row": 5, "column": 3, "text": "BERT, DistilBERT" },
+      { "row": 5, "column": 4, "text": "Embeddings and classification" }
+    ]
+  }
+}
