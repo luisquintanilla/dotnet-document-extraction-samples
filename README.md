@@ -123,7 +123,9 @@ tables go in as `EvaluationContext`s.
   `(Tiktoken | Where you'll see it > Model families | GPT-4o, GPT-4, o1, o3)`. The table has no
   row headers, so the answer key names the Tokenizer column as the row key. That's a choice for
   this table, not a general rule. Merged header cells are expanded from each cell's position and
-  span to build the header paths.
+  span to build the header paths. The relationship score is the F1 of recall (expected values
+  found) and precision (extracted values that are in the answer key), so made-up values lower it.
+  A row whose key isn't in the answer key is a `FAIL`.
 
 Table results are `PASS`, `FAIL`, `AMBIGUOUS` (more than one candidate table, or repeated row
 keys), `DEGRADED` (no header roles, so the score is a best guess and never a pass), or
@@ -134,9 +136,9 @@ never counts as a success.
 The published PdfPig provider returns text, not structured tables, so the default run reports a
 table `FAIL`. That's the expected result. A PdfPig table-detection change is open in
 [CommunityToolkit/AI#99](https://github.com/CommunityToolkit/AI/pull/99) but isn't published, and
-this sample doesn't use it. After the provider run, the sample scores ten synthetic documents
-with known problems, such as swapped headers or a changed value, and exits with a nonzero code if
-any outcome is unexpected. See [`outputs/07-evaluate.txt`](outputs/07-evaluate.txt).
+this sample doesn't use it. After the provider run, the sample scores eleven synthetic documents
+with known problems, such as swapped headers, a changed value, or a made-up row. It checks each
+outcome and the key scores, and exits with a nonzero code if any of them are unexpected. See [`outputs/07-evaluate.txt`](outputs/07-evaluate.txt).
 
 The sample keeps results in memory and doesn't write reports or extracted content to disk. If you
 add MEAI's reporting storage, note that only an `EvaluationContext`'s `Contents` is stored, not

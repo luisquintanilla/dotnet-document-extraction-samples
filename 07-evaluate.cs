@@ -303,11 +303,21 @@ sealed class TableRelationshipEvaluator : IEvaluator
         var expected = TableReader.Read(key.ToTableElement(), key.KeyColumn);
         var critical = key.Cells.Where(c => c.Critical).Select(c => (c.Row, c.Column)).ToHashSet();
         var actual = read.Triples.ToHashSet();
+        var expectedSet = expected.Triples.ToHashSet();
         var missed = expected.Triples.Where(t => !actual.Contains(t)).ToList();
         var missedCritical = missed.Where(t => critical.Contains((t.Row, t.Column))).ToList();
+        var extra = read.Triples.Where(t => !expectedSet.Contains(t)).ToList();
+        var expectedKeys = expected.RowKeys.ToHashSet();
+        var unexpectedRows = read.RowKeys.Where(k => !expectedKeys.Contains(k)).Distinct().ToList();
+
+        // Recall alone would ignore made-up values, so the score is the F1 of recall (expected
+        // values found) and precision (extracted values that are in the answer key).
         int matched = expected.Triples.Count - missed.Count;
-        double accuracy = (double)matched / expected.Triples.Count;
-        string note = $"{matched} of {expected.Triples.Count} values in the right row and column";
+        double recall = (double)matched / expected.Triples.Count;
+        double precision = read.Triples.Count == 0 ? 0 : (double)(read.Triples.Count - extra.Count) / read.Triples.Count;
+        double accuracy = precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall);
+        string note = $"{matched} of {expected.Triples.Count} expected values in the right row and column, " +
+            $"{extra.Count} extracted value(s) not in the answer key";
 
         // Shape differences are worth knowing about but don't decide the outcome on their own.
         if (read.Rows != key.Rows || read.Columns != key.Columns)
@@ -322,6 +332,12 @@ sealed class TableRelationshipEvaluator : IEvaluator
             diagnostics.Add(EvaluationDiagnostic.Warning($"Value not found: {t}."));
         if (missed.Count - missedCritical.Count > 3)
             diagnostics.Add(EvaluationDiagnostic.Warning($"...and {missed.Count - missedCritical.Count - 3} more."));
+        foreach (var row in unexpectedRows)
+            diagnostics.Add(EvaluationDiagnostic.Error($"Row '{(row.Length > 0 ? row : "(blank)")}' isn't in the answer key."));
+        foreach (var t in extra.Take(3))
+            diagnostics.Add(EvaluationDiagnostic.Warning($"Unexpected value: {t}."));
+        if (extra.Count > 3)
+            diagnostics.Add(EvaluationDiagnostic.Warning($"...and {extra.Count - 3} more unexpected."));
 
         if (read.Degraded)
             return new(Outcome.Degraded, Outcome.Degraded, accuracy,
@@ -329,10 +345,12 @@ sealed class TableRelationshipEvaluator : IEvaluator
                 note + " (best guess)", diagnostics);
         if (missedCritical.Count > 0)
             return new(Outcome.Fail, Outcome.Fail, accuracy, $"{missedCritical.Count} critical value(s) wrong or misplaced", note, diagnostics);
+        if (unexpectedRows.Count > 0)
+            return new(Outcome.Fail, Outcome.Fail, accuracy, $"{unexpectedRows.Count} row(s) not in the answer key", note, diagnostics);
         if (accuracy < PassThreshold)
             return new(Outcome.Fail, Outcome.Fail, accuracy, $"Fewer than {PassThreshold:P0} of values in the right place", note, diagnostics);
         return new(Outcome.Pass, Outcome.Pass, accuracy,
-            missed.Count == 0 ? "Every value is in the right row and column" : "Every critical value is right", note, diagnostics);
+            missed.Count == 0 && extra.Count == 0 ? "Every value is in the right row and column" : "Every critical value is right", note, diagnostics);
     }
 }
 
@@ -559,7 +577,26 @@ sealed record PageScores(EvaluationResult Result)
 
 static class SyntheticCases
 {
-    record Case(string Name, ExtractionDocument Document, AnswerKey Key, Outcome Text, Outcome Table, Outcome Relationship);
+    record Case(string Name, ExtractionDocument Document, AnswerKey Key, Outcome Text, Outcome Table, Outcome Relationship,
+        Expect? Numbers = null);
+
+    /// <summary>Scores a case must produce, so the outcome labels can't hide a broken calculation.</summary>
+    record Expect(double? F1 = null, double? MinF1 = null, double? TextScore = null, double? Relationships = null);
+
+    const double Tolerance = 0.0005;
+
+    static IEnumerable<string> CheckNumbers(PageScores s, Expect? e)
+    {
+        static bool Near(double? actual, double expected) => actual is double a && Math.Abs(a - expected) <= Tolerance;
+        if (e?.F1 is double f1 && !Near(s.F1, f1)) yield return $"F1 {s.F1:0.0000}, expected {f1:0.0000}";
+        if (e?.MinF1 is double min && !(s.F1 >= min)) yield return $"F1 {s.F1:0.0000}, expected at least {min:0.00}";
+        if (e?.TextScore is double score && !Near(s.TextScore, score)) yield return $"text score {s.TextScore:0.0000}, expected {score:0.0000}";
+        if (e?.Relationships is double rel && !Near(s.Relationships.Value, rel))
+            yield return $"relationships {s.Relationships.Value:0.0000}, expected {rel:0.0000}";
+        // Relationships that can't be scored must not carry a number.
+        if (s.Relationship is Outcome.NotScorable or Outcome.NotApplicable && s.Relationships.Value is not null)
+            yield return $"relationships {s.Relationships.Value:0.0000}, expected no score";
+    }
 
     public static async Task<int> RunAsync(AnswerKey key)
     {
@@ -589,6 +626,11 @@ static class SyntheticCases
                      new KeyCell { Row = 1, Column = 1 }, new KeyCell { Row = 1, Column = 2 }])
             .ToArray());
 
+        // Every expected value is present, plus a row the page doesn't have.
+        var extraRow = Table(table.Rows + 1, table.Columns, cells.Concat(
+            new[] { "ExampleTokenizer", "Invented", "ExampleTokenizerType", "No real models", "Not a real tokenizer" }
+                .Select((text, column) => new KeyCell { Row = table.Rows, Column = column, Text = text })).ToArray());
+
         string[] changedText = key.Text.Select(t => t
             .Replace("with no Python dependency", "with a Python dependency")
             .Replace("// Tokens: 4", "// Tokens: 5")).ToArray();
@@ -596,12 +638,22 @@ static class SyntheticCases
 
         Case[] cases =
         [
-            new("Structured table, all correct", Document(key, key.Text, correct), key, Outcome.Pass, Outcome.Pass, Outcome.Pass),
-            new("Changed values in the text", Document(key, changedText, correct), key, Outcome.Fail, Outcome.Pass, Outcome.Pass),
-            new("Header hierarchy shifted", Document(key, key.Text, shifted), key, Outcome.Pass, Outcome.Fail, Outcome.Fail),
-            new("Leaf headers swapped", Document(key, key.Text, swapped), key, Outcome.Pass, Outcome.Fail, Outcome.Fail),
-            new("Critical cell changed", Document(key, key.Text, criticalChanged), key, Outcome.Pass, Outcome.Fail, Outcome.Fail),
-            new("Minor cell changed", Document(key, key.Text, minorChanged), key, Outcome.Pass, Outcome.Pass, Outcome.Pass),
+            new("Structured table, all correct", Document(key, key.Text, correct), key, Outcome.Pass, Outcome.Pass, Outcome.Pass,
+                new(F1: 1, TextScore: 1, Relationships: 1)),
+            // F1 barely moves, but a missing critical fact caps the score at exactly 0.9.
+            new("Changed values in the text", Document(key, changedText, correct), key, Outcome.Fail, Outcome.Pass, Outcome.Pass,
+                new(MinF1: 0.95, TextScore: TextAccuracyEvaluator.Cap, Relationships: 1)),
+            new("Header hierarchy shifted", Document(key, key.Text, shifted), key, Outcome.Pass, Outcome.Fail, Outcome.Fail,
+                new(Relationships: 12.0 / 16)),
+            new("Leaf headers swapped", Document(key, key.Text, swapped), key, Outcome.Pass, Outcome.Fail, Outcome.Fail,
+                new(Relationships: 8.0 / 16)),
+            new("Critical cell changed", Document(key, key.Text, criticalChanged), key, Outcome.Pass, Outcome.Fail, Outcome.Fail,
+                new(Relationships: 15.0 / 16)),
+            new("Minor cell changed", Document(key, key.Text, minorChanged), key, Outcome.Pass, Outcome.Pass, Outcome.Pass,
+                new(Relationships: 15.0 / 16)),
+            // Recall is 16/16, precision 16/20, so F1 is 0.889. The made-up row also fails on its own.
+            new("Extra fabricated row", Document(key, key.Text, extraRow), key, Outcome.Pass, Outcome.Fail, Outcome.Fail,
+                new(Relationships: 2 * (16.0 / 20) / (1 + 16.0 / 20))),
             new("Spans flattened, no roles", Document(key, key.Text, flat), key, Outcome.Pass, Outcome.Degraded, Outcome.Degraded),
             new("Two candidate tables", Document(key, key.Text, correct, criticalChanged), key, Outcome.Pass, Outcome.Ambiguous, Outcome.NotScorable),
             new("No table, cells as plain text", Document(key, key.Text), key, Outcome.Pass, Outcome.Fail, Outcome.NotScorable),
@@ -613,11 +665,14 @@ static class SyntheticCases
         foreach (var c in cases)
         {
             var s = await PageScores.EvaluateAsync(c.Document, c.Key);
-            bool ok = s.Text == c.Text && s.Table == c.Table && s.Relationship == c.Relationship;
-            if (!ok) broken++;
+            var problems = new List<string>();
+            if (s.Text != c.Text || s.Table != c.Table || s.Relationship != c.Relationship)
+                problems.Add($"expected {c.Text.Label()} / {c.Table.Label()} / {c.Relationship.Label()}");
+            problems.AddRange(CheckNumbers(s, c.Numbers));
+            if (problems.Count > 0) broken++;
             string relationships = s.Relationships.Value is double v ? $"{s.Relationship.Label()} {v:0.00}" : s.Relationship.Label();
             Console.WriteLine($"  {c.Name,-30} {s.Text.Label(),-5} {s.F1,4:0.00} {s.TextScore,5:0.00}  {s.Table.Label(),-15} {relationships,-15} " +
-                (ok ? "yes" : $"NO, expected {c.Text.Label()} / {c.Table.Label()} / {c.Relationship.Label()}"));
+                (problems.Count == 0 ? "yes" : $"NO, {string.Join("; ", problems)}"));
             Console.WriteLine($"  {"",-30} {Why(s)}");
         }
         return broken;
